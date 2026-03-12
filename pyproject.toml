@@ -1,0 +1,30 @@
+[project]
+name = "bofun"
+version = "0.1.0"
+description = "Bayesian optimization library with a GPJax backend"
+authors = [
+    {name = "Kevin-Tofu",email = "koheitech001@gmail.com"}
+]
+license = {text = "MIT"}
+requires-python = ">=3.12"
+dependencies = [
+    "gpjax (>=0.13.6,<0.14.0)",
+    "jax[cuda12] (==0.9.1)",
+    "matplotlib (>=3.10.1,<4.0.0)",
+    "optax (>=0.2.5,<0.3.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+packages = [{ include = "bofun", from = "src" }]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=8.3,<9.0"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

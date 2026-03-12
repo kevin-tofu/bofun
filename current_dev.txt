@@ -1,0 +1,178 @@
+Current development status for `bofun`
+
+Package structure and abstractions
+- `src/bofun/data/specs.py`
+  - Added backend-agnostic dataclasses for search spaces and observations:
+    `ParameterSpec`, `OutputSpec`, `TaskSpec`, `ContinuousSearchSpace`,
+    `ObservationBatch`.
+  - `ObservationBatch` supports single-output, multi-output, and task-indexed
+    data.
+  - Added conversion helpers:
+    - `to_gpjax_dataset()` for single-output training
+    - `to_gpjax_multioutput_dataset()` for stacked multi-output training
+- `src/bofun/models/surrogates.py`
+  - Added backend-independent surrogate interface:
+    `SurrogateModel`, `SurrogatePosterior`
+
+GPJax backends
+- `src/bofun/backends/gpjax/regression.py`
+  - Implemented `GPJaxSingleOutputRegressor`
+  - Implemented `GPJaxIndependentMultiTaskRegressor`
+    - Used as the current independent baseline for:
+      - single-task, multi-output
+      - multi-task, single-output
+      - multi-task, multi-output
+  - Added builder-based model injection via `GPJaxModelSpec`
+- `src/bofun/backends/gpjax/builders.py`
+  - Added reusable GPJax model builders:
+    - `build_default_model_spec`
+    - `make_stationary_model_builder`
+- `src/bofun/backends/gpjax/icm.py`
+  - Added custom ICM-based multi-output GP:
+    - `ICMKernel`
+    - `GPJaxICMTrainingConfig`
+    - `GPJaxICMMultiOutputRegressor`
+
+Toy / benchmark problems
+- `src/bofun/problems/toy.py`
+  - `MultiTaskSineProblem`
+    - 1 input, 2 tasks, 2 outputs
+    - outputs are `objective` and `constraint`
+  - `MultiTaskBraninProblem`
+    - 2 inputs, 2 tasks, 1 output
+  - `MultiOutputBraninProblem`
+    - 2 inputs, 2 outputs, 1 task
+    - outputs are `objective` and `constraint`
+    - constrained BO interpretation is `constraint <= 0`
+    - added:
+      - `constraint_values(...)`
+      - `is_feasible(...)`
+
+Examples and outputs
+- `examples/plot_multitask_toy.py`
+  - plots truth, posterior mean, uncertainty band, observations
+  - supports builder-based kernel switching (`rbf`, `matern32`)
+- `examples/plot_multitask_branin.py`
+  - plots 2D task-specific objective surfaces
+- `examples/plot_multioutput_branin.py`
+  - plots 2D multi-output truth surfaces
+  - objective panel includes red `constraint = 0` contour
+- `examples/plot_multioutput_branin_icm.py`
+  - fits ICM multi-output GP and plots truth / posterior surfaces
+  - objective panel includes red `constraint = 0` contour
+- generated outputs currently live in `examples/output/`
+
+Environment / runtime updates
+- `pyproject.toml` に `jax[cuda12]==0.9.1` を明示追加
+- `scripts/run_with_jax_env.sh` を追加
+  - `JAX_ENABLE_X64=1`
+  - `JAX_PLATFORMS=cuda,cpu`
+  - `XLA_PYTHON_CLIENT_PREALLOCATE=false`
+  - Poetry 環境の `site-packages/nvidia/*/lib` を `LD_LIBRARY_PATH` の先頭へ追加
+- `README.md` の実行例をこのランナー経由に更新
+
+Verified environment state
+- `poetry install` completed with CUDA 12 JAX plugin packages
+- outside sandbox, the helper runner verifies:
+  - `devices [CudaDevice(id=0)]`
+  - `default_backend gpu`
+  - `x64_enabled True`
+
+Important note
+- sandboxed commands may still fail to see CUDA devices (`CUDA_ERROR_NO_DEVICE`)
+  even though the real environment works outside the sandbox.
+
+Suggested next development steps
+- Add a standard `BraninCurrinProblem` as a canonical multi-objective benchmark
+- Implement constrained acquisition functions using `objective + constraint`
+- Rename `GPJaxIndependentMultiTaskRegressor` to reflect its broader role as an
+  independent indexed surrogate
+
+Recent updates after this note was first created
+
+Branin-Currin benchmark
+- Added `BraninCurrinProblem` in `src/bofun/problems/toy.py`
+  - standard `2 inputs, 2 objectives, 1 task`
+  - exported via package API
+- Added plotting example:
+  - `examples/plot_branin_currin.py`
+  - generated image: `examples/output/branin_currin.png`
+
+Sampling and initial design
+- Added `src/bofun/utils/sampling.py`
+  - `sample_uniform`
+  - `sample_latin_hypercube`
+  - `sample_sobol`
+- Added `src/bofun/utils/initial_design.py`
+  - `sample_initial_points`
+  - `evaluate_initial_design`
+  - `generate_initial_design`
+- Verified `generate_initial_design(problem, method="sobol")` returns a valid
+  `ObservationBatch`
+
+Multi-objective utilities
+- Added `src/bofun/utils/multi_objective.py`
+  - `ReferencePoint`
+  - `dominates`
+  - `is_non_dominated`
+  - `pareto_front`
+  - `hypervolume`
+- Public API is dimension-agnostic
+- Current hypervolume implementation supports 2 objectives internally
+- `ReferencePoint.from_observations(y)` added for simple reference-point setup
+
+Acquisition abstraction for research use
+- Added `src/bofun/acquisition/base.py`
+  - `AcquisitionFunction`
+  - `MonteCarloAcquisition`
+  - `MultiObjectiveAcquisitionContext`
+- Added `src/bofun/acquisition/multi_objective.py`
+  - `ExpectedHypervolumeImprovement`
+  - `QExpectedHypervolumeImprovement`
+  - `QNoisyExpectedHypervolumeImprovement`
+- Existing function-style APIs remain as thin wrappers:
+  - `expected_hypervolume_improvement`
+  - `q_expected_hypervolume_improvement`
+  - `q_noisy_expected_hypervolume_improvement`
+- Verified class API and wrapper API produce the same EHVI output on a toy test
+
+Current architectural direction
+- Keep public APIs abstract and dimension-agnostic where possible
+- Use simple internal approximations first, then swap implementations later
+- In particular:
+  - hypervolume API is general, current implementation is 2-objective only
+  - acquisition API is abstract, current EHVI/qEHVI/qNEHVI use an independent
+    posterior sampling approximation from `SurrogatePosterior.mean/std`
+
+Current important limitations
+- qEHVI / qNEHVI are research-oriented scaffolds, not full production-grade
+  implementations yet
+- They currently assume independent marginals from `SurrogatePosterior.std`
+  instead of a full joint posterior sampler
+- Sandbox executions still often show CUDA plugin warnings and CPU fallback,
+  while the real environment works with GPU outside the sandbox
+
+Recommended next steps from current state
+- Abstract posterior sampling for acquisitions:
+  - independent normal sampler
+  - joint sampler later for better qEHVI/qNEHVI
+- Abstract reference point strategies:
+  - manual
+  - from observations
+  - safety-margin strategy
+- Add constrained acquisition layer on top of `objective + constraint`
+- Improve naming of `GPJaxIndependentMultiTaskRegressor` to reflect broader use
+
+Agreed near-term priority order
+1. Implement constrained acquisition functions on top of the existing
+   `objective + constraint` problem structure.
+   - This is the highest-leverage step toward a usable BO loop.
+   - Existing `MultiOutputBraninProblem` and `MultiTaskSineProblem` already fit
+     the intended `constraint <= 0` convention.
+2. Abstract posterior sampling used by qEHVI / qNEHVI.
+   - Start with an independent normal sampler from posterior mean/std.
+   - Keep the interface ready for a future joint posterior sampler.
+3. Add focused tests for the current core pieces.
+   - Prioritize `src/bofun/utils/multi_objective.py`
+   - Then `src/bofun/utils/initial_design.py`
+   - Then `src/bofun/backends/gpjax/regression.py`
